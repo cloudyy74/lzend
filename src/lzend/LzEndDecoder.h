@@ -2,8 +2,8 @@
 
 #include "BitReader.h"
 #include "ByteIO.h"
+#include "Constants.h"
 #include "Error.h"
-#include "lzend/Constants.h"
 #include <cstdint>
 #include <cstring>
 #include <fse.h>
@@ -65,4 +65,8 @@ private:
     }
 
     uint8_t codes[lzend::maxChunkSize];
+    uint8_t literals[lzend::maxChunkSize];
+    uint32_t literal_lengths[lzend::maxChunkSize];
+    uint32_t match_offsets[lzend::maxChunkSize];
+    uint32_t match_lengths[lzend::maxChunkSize];
 };

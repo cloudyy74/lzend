@@ -1,16 +1,10 @@
 #include "LzEndDecoder.h"
 #include "ByteIO.h"
-#include "Constants.h"
 #include <expected>
 #include <huf.h>
 #include <span>
 
 Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
-    uint8_t literals[lzend::maxChunkSize];
-    uint32_t literal_lengths[lzend::maxChunkSize];
-    uint32_t match_offsets[lzend::maxChunkSize];
-    uint32_t match_lengths[lzend::maxChunkSize];
-
     {
         if (buf.size() < 6) {
             return std::unexpected(std::string{"Unexpected end of input"});

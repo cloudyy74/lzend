@@ -1,4 +1,4 @@
-#include "ByteIO.h"
+#include "bit_utils/ByteIO.h"
 #include "lzend/Constants.h"
 #include "lzend/Error.h"
 #include "lzend/LzEndDecoder.h"
@@ -13,11 +13,12 @@
 #include <huf.h>
 #include <iostream>
 #include <span>
+#include <string>
 #include <vector>
 
-Result<uint64_t> lzCompress(std::span<uint8_t> buf, uint8_t* out) {
+Result<uint64_t> lzCompress(std::span<uint8_t> buf, uint8_t* out, int32_t level) {
     const uint8_t* const out_start = out;
-    LzEndEncoder encoder(0);
+    LzEndEncoder encoder(level);
 
     for (uint64_t start = 0; start < buf.size();) {
         const uint32_t remaining =
@@ -75,7 +76,7 @@ Result<std::vector<uint8_t>> readFile(const std::filesystem::path& path) {
 }
 
 Result<void> compressFile(const std::filesystem::path& input_path,
-                          const std::filesystem::path& output_path) {
+                          const std::filesystem::path& output_path, int32_t level) {
     auto input = readFile(input_path);
     if (!input) {
         return std::unexpected{std::string{"Can't read file: "} + input.error()};
@@ -95,7 +96,7 @@ Result<void> compressFile(const std::filesystem::path& input_path,
         input_size / lzend::maxChunkSize + (input_size % lzend::maxChunkSize != 0);
 
     auto compressed = std::make_unique_for_overwrite<uint8_t[]>(num_chunks * chunk_size);
-    const auto bytes_written = lzCompress(*input, compressed.get());
+    const auto bytes_written = lzCompress(*input, compressed.get(), level);
     if (!bytes_written) {
         return std::unexpected(std::string{"Can't compress file: "} + bytes_written.error());
     }
@@ -121,12 +122,12 @@ Result<void> compressFile(const std::filesystem::path& input_path,
 }
 
 int main(int argc, char** argv) {
-    if (argc != 3) {
-        std::cerr << "Usage: " << argv[0] << " [input_path] [output_path]\n";
+    if (argc != 4) {
+        std::cerr << "Usage: " << argv[0] << " [input_path] [output_path] [level]\n";
         return 1;
     }
 
-    auto result = compressFile(argv[1], argv[2]);
+    auto result = compressFile(argv[1], argv[2], std::stoi(argv[3]));
     if (!result) {
         std::cerr << result.error() << '\n';
         return 1;
