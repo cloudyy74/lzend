@@ -63,10 +63,10 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
     }
     out += *written;
 
-    // b. Match offsets
-    written = writeValues<true>(out, std::span(match_offsets, num_seq));
+    // b. Distances back from the most recent phrase end
+    written = writeValues<true>(out, std::span(phrase_distances, num_seq));
     if (!written) {
-        return std::unexpected(std::string{"Can't encode match offsets: "} + written.error());
+        return std::unexpected(std::string{"Can't encode phrase distances: "} + written.error());
     }
     out += *written;
 
@@ -111,14 +111,14 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
         }
 
         uint32_t best_length = 0;
-        uint32_t best_offset = 0;
+        uint32_t best_phrase_distance = 0;
 
         uint32_t matched = 0;
         uint32_t scan = 0;
 
         if (pattern_size > 0) {
-            for (uint32_t source = 0; source < num_phrases; ++source) {
-                for (; scan < phrase_ends[source]; ++scan) {
+            for (uint32_t source_phrase = 0; source_phrase < num_phrases; ++source_phrase) {
+                for (; scan < phrase_ends[source_phrase]; ++scan) {
                     while (matched > 0 &&
                            (matched == pattern_size || buffer[p + matched] != buffer[scan])) {
                         matched = pi[matched - 1];
@@ -131,7 +131,7 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
 
                 if (matched > best_length) {
                     best_length = matched;
-                    best_offset = p - (phrase_ends[source] - best_length);
+                    best_phrase_distance = num_phrases - 1 - source_phrase;
 
                     if (best_length == pattern_size) {
                         break;
@@ -142,7 +142,7 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
 
         if (best_length > 0) {
             literal_lengths[num_seq] = num_literals;
-            match_offsets[num_seq] = best_offset;
+            phrase_distances[num_seq] = best_phrase_distance;
             match_lengths[num_seq] = best_length;
 
             num_literals = 0;
@@ -158,7 +158,7 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
 
     if (num_literals > 0) {
         literal_lengths[num_seq] = num_literals;
-        match_offsets[num_seq] = 0;
+        phrase_distances[num_seq] = 0;
         match_lengths[num_seq] = 0;
         num_seq++;
     }
@@ -173,7 +173,8 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
     std::vector<lzend::ParseState> states((size + 1) * lzend::beamWidth);
     states[0].cost = 0;
 
-    const auto addState = [&](uint32_t parent, uint32_t length, uint32_t offset, uint32_t price) {
+    const auto addState = [&](uint32_t parent, uint32_t length, uint32_t phrase_distance,
+                              uint32_t price) {
         const uint32_t cost = states[parent].cost + price;
         const uint32_t row = (lzend::positionOf(parent) + length + 1) * lzend::beamWidth;
         uint32_t worst = row;
@@ -188,7 +189,7 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
         }
 
         if (cost < states[worst].cost) {
-            states[worst] = {cost, parent, length, offset};
+            states[worst] = {cost, parent, length, phrase_distance};
         }
     };
 
@@ -213,8 +214,8 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
         }
 
         const auto trySource = [&](uint32_t source) {
-            const uint32_t offset = p - source;
-            const uint32_t limit = std::min(offset, size - p - 1);
+            const uint32_t byte_distance = p - source;
+            const uint32_t limit = std::min(byte_distance, size - p - 1);
             if (limit < lzend::minMatchLength) {
                 return;
             }
@@ -239,9 +240,10 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
                         break;
                     }
                     const uint32_t match_length = position - source;
+                    const uint32_t phrase_distance = states[id].depth - states[end].depth;
                     const uint32_t price =
-                        lzend::matchPrice(match_length, offset, buffer[p + match_length]);
-                    addState(id, match_length, offset, price);
+                        lzend::matchPrice(match_length, phrase_distance, buffer[p + match_length]);
+                    addState(id, match_length, phrase_distance, price);
                     end = states[end].parent;
                 }
             }
@@ -284,7 +286,7 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
         const auto& state = states[id];
         if (state.length > 0) {
             literal_lengths[num_seq] = num_literals;
-            match_offsets[num_seq] = state.offset;
+            phrase_distances[num_seq] = state.phrase_distance;
             match_lengths[num_seq] = state.length;
             num_literals = 0;
             ++num_seq;
@@ -296,7 +298,7 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
 
     if (num_literals > 0) {
         literal_lengths[num_seq] = num_literals;
-        match_offsets[num_seq] = 0;
+        phrase_distances[num_seq] = 0;
         match_lengths[num_seq] = 0;
         ++num_seq;
     }

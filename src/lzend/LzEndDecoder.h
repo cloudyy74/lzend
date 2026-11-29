@@ -14,11 +14,12 @@ public:
     Result<void> decode(std::span<const uint8_t> buf, uint8_t* out);
 
 private:
-    template <bool is_offset>
+    template <bool is_phrase_distance>
     Result<uint32_t> decodeValues(std::span<const uint8_t> buf, std::span<uint32_t> values) {
         constexpr uint32_t extra_threshold =
-            is_offset ? lzend::offsetExtraThreshold : lzend::lengthExtraThreshold;
-        constexpr uint32_t code_base = is_offset ? lzend::offsetCodeBase : lzend::lengthCodeBase;
+            is_phrase_distance ? lzend::phraseDistanceExtraThreshold : lzend::lengthExtraThreshold;
+        constexpr uint32_t code_base =
+            is_phrase_distance ? lzend::phraseDistanceCodeBase : lzend::lengthCodeBase;
         if (buf.size() < 6) {
             return std::unexpected(std::string{"Unexpected end of input"});
         }
@@ -67,6 +68,7 @@ private:
     uint8_t codes[lzend::maxChunkSize];
     uint8_t literals[lzend::maxChunkSize];
     uint32_t literal_lengths[lzend::maxChunkSize];
-    uint32_t match_offsets[lzend::maxChunkSize];
+    uint32_t phrase_distances[lzend::maxChunkSize];
     uint32_t match_lengths[lzend::maxChunkSize];
+    uint32_t phrase_ends[lzend::maxChunkSize];
 };

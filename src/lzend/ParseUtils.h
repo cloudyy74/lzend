@@ -15,17 +15,17 @@ constexpr uint32_t extraBits(uint32_t value, uint32_t threshold) {
 
 constexpr uint32_t literalPrice([[maybe_unused]] uint8_t c) { return 6; }
 
-inline uint32_t matchPrice(uint32_t length, uint32_t offset, uint8_t c) {
+inline uint32_t matchPrice(uint32_t length, uint32_t phrase_distance, uint8_t c) {
     const uint32_t length_price = 3 + extraBits(length, lengthExtraThreshold);
-    const uint32_t offset_price = 4 + extraBits(offset, offsetExtraThreshold);
-    return literalPrice(c) + length_price + offset_price;
+    const uint32_t distance_price = 4 + extraBits(phrase_distance, phraseDistanceExtraThreshold);
+    return literalPrice(c) + length_price + distance_price;
 }
 
 struct ParseState {
     uint32_t cost = invalid;
     uint32_t parent = 0;
     uint32_t length = 0;
-    uint32_t offset = 0;
+    uint32_t phrase_distance = 0;
     uint32_t depth = 0;
     uint32_t jump = 0;
 };

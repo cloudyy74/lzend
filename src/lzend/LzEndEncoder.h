@@ -19,17 +19,17 @@ public:
     Result<uint32_t> encode(std::span<const uint8_t> buffer, uint8_t* out);
 
 private:
-    template <bool is_offset>
+    template <bool is_phrase_distance>
     Result<uint32_t> writeValues(uint8_t* out, std::span<const uint32_t> values) {
         constexpr uint32_t extra_threshold =
-            is_offset ? lzend::offsetExtraThreshold : lzend::lengthExtraThreshold;
+            is_phrase_distance ? lzend::phraseDistanceExtraThreshold : lzend::lengthExtraThreshold;
 
         const size_t code_count = values.size();
         uint32_t extra_bit_count = 0;
 
         for (uint32_t i = 0; i < values.size(); ++i) {
             const uint32_t v = values[i];
-            codes[i] = is_offset ? lzend::offsetCode(v) : lzend::lengthCode(v);
+            codes[i] = is_phrase_distance ? lzend::phraseDistanceCode(v) : lzend::lengthCode(v);
 
             if (v >= extra_threshold) {
                 extra_bit_count += std::bit_width(v) - 1;
@@ -69,7 +69,8 @@ private:
             }
 
             const uint32_t bits = std::bit_width(v) - 1;
-            const uint32_t extra = is_offset ? lzend::offsetExtra(v) : lzend::lengthExtra(v);
+            const uint32_t extra =
+                is_phrase_distance ? lzend::phraseDistanceExtra(v) : lzend::lengthExtra(v);
 
             writer.writeBits(extra, bits);
         }
@@ -86,7 +87,7 @@ private:
     uint32_t num_seq = 0;
     uint32_t num_lit = 0;
     uint8_t literals[lzend::maxChunkSize];
-    uint32_t match_offsets[lzend::maxChunkSize];
+    uint32_t phrase_distances[lzend::maxChunkSize];
     uint32_t match_lengths[lzend::maxChunkSize];
     uint32_t literal_lengths[lzend::maxChunkSize];
     uint8_t codes[lzend::maxChunkSize];

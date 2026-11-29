@@ -8,11 +8,11 @@ namespace lzend {
 
 inline constexpr uint32_t maxChunkSize = 1 << 17; // 128k
 
-inline constexpr uint32_t offsetExtraThreshold = 2;
+inline constexpr uint32_t phraseDistanceExtraThreshold = 2;
 inline constexpr uint32_t lengthExtraThreshold = 32;
 
-inline constexpr uint32_t offsetCodeBase =
-    offsetExtraThreshold - (std::bit_width(offsetExtraThreshold) - 1);
+inline constexpr uint32_t phraseDistanceCodeBase =
+    phraseDistanceExtraThreshold - (std::bit_width(phraseDistanceExtraThreshold) - 1);
 inline constexpr uint32_t lengthCodeBase =
     lengthExtraThreshold - (std::bit_width(lengthExtraThreshold) - 1);
 
