@@ -43,7 +43,6 @@ private:
 
         const uint8_t* extra = buf.data() + code_size;
         BitReader reader(extra, extra + extra_size);
-        uint32_t bits_used = 0;
 
         for (uint32_t i = 0; i < values.size(); ++i) {
             const uint32_t code = codes[i];
@@ -59,7 +58,6 @@ private:
 
             reader.refill();
             values[i] = base | reader.readBits(bits);
-            bits_used += bits;
         }
 
         return 6 + code_size + extra_size;

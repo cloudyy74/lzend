@@ -92,7 +92,7 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
     uint32_t num_literals = 0;
 
     while (p < p_end) {
-        const uint32_t pattern_size = p_end - p - 1;
+        const uint32_t pattern_size = std::min(p, p_end - p - 1);
         pi[0] = 0;
 
         // Prefix function for buffer[p .. p_end - 1)
@@ -129,7 +129,7 @@ void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
                     }
                 }
 
-                if (matched > best_length) {
+                if (matched >= best_length) {
                     best_length = matched;
                     best_phrase_distance = num_phrases - 1 - source_phrase;
 

@@ -91,7 +91,6 @@ Result<void> compressFile(const std::filesystem::path& input_path,
     const uint64_t literals_size = 6 + HUF_compressBound(count);
 
     const uint64_t chunk_size = 3 + literals_size + 3 + 3 * values_size;
-    ;
     const uint64_t num_chunks =
         input_size / lzend::maxChunkSize + (input_size % lzend::maxChunkSize != 0);
 
