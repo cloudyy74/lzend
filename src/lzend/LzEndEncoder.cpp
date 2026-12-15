@@ -170,48 +170,33 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
 
     const uint32_t size = buffer.size();
     const auto sources = lzend::indexMatchSources(buffer);
-    std::vector<lzend::ParseState> states((size + 1) * lzend::beamWidth);
+    // states[p] keeps the cheapest parse found for buffer[0..p).
+    std::vector<lzend::ParseState> states(size + 1);
     states[0].cost = 0;
 
-    const auto addState = [&](uint32_t parent, uint32_t length, uint32_t phrase_distance,
-                              uint32_t price) {
-        const uint32_t cost = states[parent].cost + price;
-        const uint32_t row = (lzend::positionOf(parent) + length + 1) * lzend::beamWidth;
-        uint32_t worst = row;
-        for (uint32_t id = row; id < row + lzend::beamWidth; ++id) {
-            if (states[id].cost != lzend::invalid && states[id].parent == parent) {
-                worst = id;
-                break;
-            }
-            if (states[id].cost > states[worst].cost) {
-                worst = id;
-            }
-        }
-
-        if (cost < states[worst].cost) {
-            states[worst] = {cost, parent, length, phrase_distance};
-        }
-    };
-
     for (uint32_t p = 0; p < size; ++p) {
-        const uint32_t row = p * lzend::beamWidth;
-        const uint32_t row_end = row + lzend::beamWidth;
-        for (uint32_t id = row; id < row_end && states[id].cost != lzend::invalid; ++id) {
-            auto& state = states[id];
-            if (id != 0) {
-                // https://codeforces.com/blog/entry/74847
-                const auto& parent = states[state.parent];
-                const auto& jump = states[parent.jump];
-                const auto& next_jump = states[jump.jump];
-                state.depth = parent.depth + 1;
-                if (parent.depth - jump.depth == jump.depth - next_jump.depth) {
-                    state.jump = jump.jump;
-                } else {
-                    state.jump = state.parent;
-                }
+        auto& state = states[p];
+        if (p != 0) {
+            // https://codeforces.com/blog/entry/74847
+            const auto& parent = states[state.parent];
+            const auto& jump = states[parent.jump];
+            const auto& next_jump = states[jump.jump];
+            state.depth = parent.depth + 1;
+            if (parent.depth - jump.depth == jump.depth - next_jump.depth) {
+                state.jump = jump.jump;
+            } else {
+                state.jump = state.parent;
             }
-            addState(id, 0, 0, lzend::literalPrice(buffer[p]));
         }
+
+        const auto relax = [&](uint32_t length, uint32_t phrase_distance, uint32_t price) {
+            auto& next = states[p + length + 1];
+            const uint32_t cost = state.cost + price;
+            if (cost < next.cost) {
+                next = {cost, p, phrase_distance};
+            }
+        };
+        relax(0, 0, lzend::literalPrice(buffer[p]));
 
         const auto trySource = [&](uint32_t source) {
             const uint32_t byte_distance = p - source;
@@ -229,23 +214,18 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
                 length = mismatch.first - (input + p);
             }
 
-            const uint32_t match_end = source + length;
-            for (uint32_t id = row; id < row_end && states[id].cost != lzend::invalid; ++id) {
-                uint32_t end = lzend::findLastPhraseEnd(states, id, match_end);
-                // Try legal matches on this path from longest to shortest.
-                for (uint32_t candidate = 0; candidate < lzend::maxMatchLengthsPerSource;
-                     ++candidate) {
-                    const uint32_t position = lzend::positionOf(end);
-                    if (position < source + lzend::minMatchLength) {
-                        break;
-                    }
-                    const uint32_t match_length = position - source;
-                    const uint32_t phrase_distance = states[id].depth - states[end].depth;
-                    const uint32_t price =
-                        lzend::matchPrice(match_length, phrase_distance, buffer[p + match_length]);
-                    addState(id, match_length, phrase_distance, price);
-                    end = states[end].parent;
+            uint32_t end = lzend::findLastPhraseEnd(states, p, source + length);
+            // Try legal matches from longest to shortest.
+            for (uint32_t candidate = 0; candidate < lzend::maxMatchLengthsPerSource; ++candidate) {
+                if (end < source + lzend::minMatchLength) {
+                    break;
                 }
+                const uint32_t match_length = end - source;
+                const uint32_t phrase_distance = state.depth - states[end].depth;
+                const uint32_t price =
+                    lzend::matchPrice(match_length, phrase_distance, buffer[p + match_length]);
+                relax(match_length, phrase_distance, price);
+                end = states[end].parent;
             }
         };
 
@@ -266,33 +246,26 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
         }
     }
 
-    const uint32_t final_row = size * lzend::beamWidth;
-    uint32_t best = final_row;
-    for (uint32_t id = final_row + 1; id < final_row + lzend::beamWidth; ++id) {
-        if (states[id].cost < states[best].cost) {
-            best = id;
-        }
-    }
-
     // Reuse the prefix-function buffer to store the path in reverse.
     uint32_t num_steps = 0;
-    for (uint32_t id = best; id != 0; id = states[id].parent) {
-        pi[num_steps++] = id;
+    for (uint32_t p = size; p != 0; p = states[p].parent) {
+        pi[num_steps++] = p;
     }
 
     uint32_t num_literals = 0;
     while (num_steps > 0) {
-        const uint32_t id = pi[--num_steps];
-        const auto& state = states[id];
-        if (state.length > 0) {
+        const uint32_t p = pi[--num_steps];
+        const auto& state = states[p];
+        const uint32_t match_length = p - state.parent - 1;
+        if (match_length > 0) {
             literal_lengths[num_seq] = num_literals;
             phrase_distances[num_seq] = state.phrase_distance;
-            match_lengths[num_seq] = state.length;
+            match_lengths[num_seq] = match_length;
             num_literals = 0;
             ++num_seq;
         }
 
-        literals[num_lit++] = buffer[lzend::positionOf(id) - 1];
+        literals[num_lit++] = buffer[p - 1];
         ++num_literals;
     }
 

@@ -24,7 +24,6 @@ inline uint32_t matchPrice(uint32_t length, uint32_t phrase_distance, uint8_t c)
 struct ParseState {
     uint32_t cost = invalid;
     uint32_t parent = 0;
-    uint32_t length = 0;
     uint32_t phrase_distance = 0;
     uint32_t depth = 0;
     uint32_t jump = 0;
@@ -35,15 +34,13 @@ struct MatchSources {
     uint32_t first = invalid;
 };
 
-constexpr uint32_t positionOf(uint32_t state) { return state / beamWidth; }
-
-inline uint32_t findLastPhraseEnd(const std::vector<ParseState>& states, uint32_t state,
+inline uint32_t findLastPhraseEnd(const std::vector<ParseState>& states, uint32_t position,
                                   uint32_t max_position) {
-    while (positionOf(state) > max_position) {
-        const auto& entry = states[state];
-        state = positionOf(entry.jump) >= max_position ? entry.jump : entry.parent;
+    while (position > max_position) {
+        const auto& entry = states[position];
+        position = entry.jump >= max_position ? entry.jump : entry.parent;
     }
-    return state;
+    return position;
 }
 
 inline std::vector<MatchSources> indexMatchSources(std::span<const uint8_t> buffer) {

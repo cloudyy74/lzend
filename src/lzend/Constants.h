@@ -18,7 +18,6 @@ inline constexpr uint32_t lengthCodeBase =
 
 inline constexpr uint32_t minMatchLength = 5;
 
-inline constexpr uint32_t beamWidth = 8;
 inline constexpr uint32_t maxRecentMatchSources = 32;
 inline constexpr uint32_t maxMatchLengthsPerSource = 4;
 inline constexpr uint32_t invalid = std::numeric_limits<uint32_t>::max();
