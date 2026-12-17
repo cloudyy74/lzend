@@ -26,22 +26,12 @@ struct ParseState {
     uint32_t parent = 0;
     uint32_t phrase_distance = 0;
     uint32_t depth = 0;
-    uint32_t jump = 0;
 };
 
 struct MatchSources {
     uint32_t previous = invalid;
     uint32_t first = invalid;
 };
-
-inline uint32_t findLastPhraseEnd(const std::vector<ParseState>& states, uint32_t position,
-                                  uint32_t max_position) {
-    while (position > max_position) {
-        const auto& entry = states[position];
-        position = entry.jump >= max_position ? entry.jump : entry.parent;
-    }
-    return position;
-}
 
 inline std::vector<MatchSources> indexMatchSources(std::span<const uint8_t> buffer) {
     static_assert(lzend::minMatchLength > 0 && lzend::minMatchLength <= sizeof(uint64_t));

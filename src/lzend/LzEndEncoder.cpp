@@ -174,19 +174,24 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
     std::vector<lzend::ParseState> states(size + 1);
     states[0].cost = 0;
 
+    // Reuse the greedy parser's buffer. For the current parse, last_phrase_end[i]
+    // is the last phrase boundary at or before i.
+    auto* const last_phrase_end = phrase_ends;
+    last_phrase_end[0] = 0;
+
     for (uint32_t p = 0; p < size; ++p) {
         auto& state = states[p];
         if (p != 0) {
-            // https://codeforces.com/blog/entry/74847
-            const auto& parent = states[state.parent];
-            const auto& jump = states[parent.jump];
-            const auto& next_jump = states[jump.jump];
-            state.depth = parent.depth + 1;
-            if (parent.depth - jump.depth == jump.depth - next_jump.depth) {
-                state.jump = jump.jump;
-            } else {
-                state.jump = state.parent;
-            }
+            state.depth = states[state.parent].depth + 1;
+
+            // Walk backwards to a boundary shared with the parse at p - 1.
+            uint32_t end = p;
+            do {
+                const uint32_t start = states[end].parent;
+                last_phrase_end[end] = end;
+                std::fill(last_phrase_end + start + 1, last_phrase_end + end, start);
+                end = start;
+            } while (last_phrase_end[end] != end);
         }
 
         const auto relax = [&](uint32_t length, uint32_t phrase_distance, uint32_t price) {
@@ -214,7 +219,7 @@ void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
                 length = mismatch.first - (input + p);
             }
 
-            uint32_t end = lzend::findLastPhraseEnd(states, p, source + length);
+            uint32_t end = last_phrase_end[source + length];
             // Try legal matches from longest to shortest.
             for (uint32_t candidate = 0; candidate < lzend::maxMatchLengthsPerSource; ++candidate) {
                 if (end < source + lzend::minMatchLength) {
