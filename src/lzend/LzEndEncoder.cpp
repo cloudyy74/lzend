@@ -1,14 +1,18 @@
 #include "LzEndEncoder.h"
 
+#include "BitWriter.h"
 #include "ByteIO.h"
 #include "Constants.h"
-#include "ParseUtils.h"
-#include <algorithm>
+#include "ValueCoding.h"
+
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <fse.h>
 #include <huf.h>
-#include <vector>
+#include <span>
+#include <string>
 
 LzEndEncoder::LzEndEncoder(uint8_t level) : level(level) {}
 
@@ -19,10 +23,28 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
 
     uint8_t* out_start = out;
 
-    if (level == 0) {
+    num_seq = 0;
+    num_lit = 0;
+    literal_lengths[0] = 0;
+    switch (level) {
+    case 0:
         greedyParse(buf);
-    } else {
+        break;
+    case 1:
+        lazyParse(buf);
+        break;
+    case 2:
         optimalParse(buf);
+        break;
+    default:
+        return std::unexpected(std::string{"Invalid compression level"});
+    }
+
+    // The final literal run has no following match.
+    if (num_lit > 0) {
+        phrase_distances[num_seq] = 0;
+        match_lengths[num_seq] = 0;
+        ++num_seq;
     }
 
     // Write literal section
@@ -80,204 +102,62 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
     return out - out_start;
 }
 
-void LzEndEncoder::greedyParse(std::span<const uint8_t> buffer) {
-    num_seq = 0;
-    num_lit = 0;
+template <bool is_phrase_distance>
+Result<uint32_t> LzEndEncoder::writeValues(uint8_t* out, std::span<const uint32_t> values) {
+    constexpr uint32_t extra_threshold =
+        is_phrase_distance ? lzend::phraseDistanceExtraThreshold : lzend::lengthExtraThreshold;
 
-    uint32_t p = 0;
-    const uint32_t p_end = buffer.size();
+    const size_t code_count = values.size();
+    uint32_t extra_bit_count = 0;
 
-    uint32_t num_phrases = 0;
+    for (uint32_t i = 0; i < values.size(); ++i) {
+        const uint32_t v = values[i];
+        codes[i] = is_phrase_distance ? lzend::phraseDistanceCode(v) : lzend::lengthCode(v);
 
-    uint32_t num_literals = 0;
-
-    while (p < p_end) {
-        const uint32_t pattern_size = std::min(p, p_end - p - 1);
-        pi[0] = 0;
-
-        // Prefix function for buffer[p .. p_end - 1)
-        for (uint32_t i = 1; i < pattern_size; ++i) {
-            uint32_t j = pi[i - 1];
-
-            while (j > 0 && buffer[p + i] != buffer[p + j]) {
-                j = pi[j - 1];
-            }
-
-            if (buffer[p + i] == buffer[p + j]) {
-                ++j;
-            }
-
-            pi[i] = j;
-        }
-
-        uint32_t best_length = 0;
-        uint32_t best_phrase_distance = 0;
-
-        uint32_t matched = 0;
-        uint32_t scan = 0;
-
-        if (pattern_size > 0) {
-            for (uint32_t source_phrase = 0; source_phrase < num_phrases; ++source_phrase) {
-                for (; scan < phrase_ends[source_phrase]; ++scan) {
-                    while (matched > 0 &&
-                           (matched == pattern_size || buffer[p + matched] != buffer[scan])) {
-                        matched = pi[matched - 1];
-                    }
-
-                    if (matched < pattern_size && buffer[p + matched] == buffer[scan]) {
-                        ++matched;
-                    }
-                }
-
-                if (matched >= best_length) {
-                    best_length = matched;
-                    best_phrase_distance = num_phrases - 1 - source_phrase;
-
-                    if (best_length == pattern_size) {
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (best_length > 0) {
-            literal_lengths[num_seq] = num_literals;
-            phrase_distances[num_seq] = best_phrase_distance;
-            match_lengths[num_seq] = best_length;
-
-            num_literals = 0;
-            num_seq++;
-        }
-
-        literals[num_lit++] = buffer[p + best_length];
-        ++num_literals;
-
-        p += best_length + 1;
-        phrase_ends[num_phrases++] = p;
-    }
-
-    if (num_literals > 0) {
-        literal_lengths[num_seq] = num_literals;
-        phrase_distances[num_seq] = 0;
-        match_lengths[num_seq] = 0;
-        num_seq++;
-    }
-}
-
-void LzEndEncoder::optimalParse(std::span<const uint8_t> buffer) {
-    num_seq = 0;
-    num_lit = 0;
-
-    const uint32_t size = buffer.size();
-    const auto sources = lzend::indexMatchSources(buffer);
-    // states[p] keeps the cheapest parse found for buffer[0..p).
-    std::vector<lzend::ParseState> states(size + 1);
-    states[0].cost = 0;
-
-    // Reuse the greedy parser's buffer. For the current parse, last_phrase_end[i]
-    // is the last phrase boundary at or before i.
-    auto* const last_phrase_end = phrase_ends;
-    last_phrase_end[0] = 0;
-
-    for (uint32_t p = 0; p < size; ++p) {
-        auto& state = states[p];
-        if (p != 0) {
-            state.depth = states[state.parent].depth + 1;
-
-            // Walk backwards to a boundary shared with the parse at p - 1.
-            uint32_t end = p;
-            do {
-                const uint32_t start = states[end].parent;
-                last_phrase_end[end] = end;
-                std::fill(last_phrase_end + start + 1, last_phrase_end + end, start);
-                end = start;
-            } while (last_phrase_end[end] != end);
-        }
-
-        const auto relax = [&](uint32_t length, uint32_t phrase_distance, uint32_t price) {
-            auto& next = states[p + length + 1];
-            const uint32_t cost = state.cost + price;
-            if (cost < next.cost) {
-                next = {cost, p, phrase_distance};
-            }
-        };
-        relax(0, 0, lzend::literalPrice(buffer[p]));
-
-        const auto trySource = [&](uint32_t source) {
-            const uint32_t byte_distance = p - source;
-            const uint32_t limit = std::min(byte_distance, size - p - 1);
-            if (limit < lzend::minMatchLength) {
-                return;
-            }
-
-            const uint8_t* const input = buffer.data();
-            uint32_t length = limit;
-            if (std::memcmp(input + source, input + p, limit) != 0) {
-                const uint8_t* const start = input + p + lzend::minMatchLength;
-                const auto mismatch =
-                    std::mismatch(start, input + p + limit, input + source + lzend::minMatchLength);
-                length = mismatch.first - (input + p);
-            }
-
-            uint32_t end = last_phrase_end[source + length];
-            // Try legal matches from longest to shortest.
-            for (uint32_t candidate = 0; candidate < lzend::maxMatchLengthsPerSource; ++candidate) {
-                if (end < source + lzend::minMatchLength) {
-                    break;
-                }
-                const uint32_t match_length = end - source;
-                const uint32_t phrase_distance = state.depth - states[end].depth;
-                const uint32_t price =
-                    lzend::matchPrice(match_length, phrase_distance, buffer[p + match_length]);
-                relax(match_length, phrase_distance, price);
-                end = states[end].parent;
-            }
-        };
-
-        const auto& starts = sources[p];
-        uint32_t source = starts.previous;
-        while (source != lzend::invalid && p - source < lzend::minMatchLength) {
-            source = sources[source].previous;
-        }
-        uint32_t checked = 0;
-        while (source != lzend::invalid && checked < lzend::maxRecentMatchSources) {
-            trySource(source);
-            source = sources[source].previous;
-            ++checked;
-        }
-        // A distant source can still give a much longer match on repetitive input.
-        if (source != lzend::invalid) {
-            trySource(starts.first);
+        if (v >= extra_threshold) {
+            extra_bit_count += std::bit_width(v) - 1;
         }
     }
 
-    // Reuse the prefix-function buffer to store the path in reverse.
-    uint32_t num_steps = 0;
-    for (uint32_t p = size; p != 0; p = states[p].parent) {
-        pi[num_steps++] = p;
-    }
+    const uint32_t extra_size = (extra_bit_count + 7) / 8;
 
-    uint32_t num_literals = 0;
-    while (num_steps > 0) {
-        const uint32_t p = pi[--num_steps];
-        const auto& state = states[p];
-        const uint32_t match_length = p - state.parent - 1;
-        if (match_length > 0) {
-            literal_lengths[num_seq] = num_literals;
-            phrase_distances[num_seq] = state.phrase_distance;
-            match_lengths[num_seq] = match_length;
-            num_literals = 0;
-            ++num_seq;
+    uint8_t* const out_start = out;
+    out += 6;
+
+    size_t code_size = 0;
+    if (code_count > 0) {
+        code_size = FSE_compress(out, FSE_compressBound(code_count), codes, code_count);
+        if (FSE_isError(code_size)) {
+            return std::unexpected{std::string{"FSE compression failed: "} +
+                                   FSE_getErrorName(code_size)};
         }
 
-        literals[num_lit++] = buffer[p - 1];
-        ++num_literals;
+        if (code_size == 0) {
+            std::memcpy(out, codes, code_count);
+            code_size = code_count;
+        } else if (code_size == 1) {
+            out[0] = codes[0];
+        }
     }
 
-    if (num_literals > 0) {
-        literal_lengths[num_seq] = num_literals;
-        phrase_distances[num_seq] = 0;
-        match_lengths[num_seq] = 0;
-        ++num_seq;
+    writeUint<3>(out_start, code_size);
+    writeUint<3>(out_start + 3, extra_size);
+    out += code_size;
+
+    BitWriter writer(out);
+    for (uint32_t i = 0; i < values.size(); ++i) {
+        const uint32_t v = values[i];
+        if (v < extra_threshold) {
+            continue;
+        }
+
+        const uint32_t bits = std::bit_width(v) - 1;
+        const uint32_t extra =
+            is_phrase_distance ? lzend::phraseDistanceExtra(v) : lzend::lengthExtra(v);
+
+        writer.writeBits(extra, bits);
     }
+
+    out += writer.finish();
+    return out - out_start;
 }

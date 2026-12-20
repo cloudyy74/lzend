@@ -14,6 +14,7 @@
 #include <iostream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 Result<uint64_t> lzCompress(std::span<uint8_t> buf, uint8_t* out, int32_t level) {
@@ -121,12 +122,13 @@ Result<void> compressFile(const std::filesystem::path& input_path,
 }
 
 int main(int argc, char** argv) {
-    if (argc != 4) {
-        std::cerr << "Usage: " << argv[0] << " [input_path] [output_path] [level]\n";
+    const std::string_view level = argc == 4 ? argv[3] : "";
+    if (level != "0" && level != "1" && level != "2") {
+        std::cerr << "Usage: " << argv[0] << " <input_path> <output_path> <level 0|1|2>\n";
         return 1;
     }
 
-    auto result = compressFile(argv[1], argv[2], std::stoi(argv[3]));
+    auto result = compressFile(argv[1], argv[2], level[0] - '0');
     if (!result) {
         std::cerr << result.error() << '\n';
         return 1;
