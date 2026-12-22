@@ -14,7 +14,21 @@
 #include <span>
 #include <string>
 
-LzEndEncoder::LzEndEncoder(uint8_t level) : level(level) {}
+LzEndEncoder::LzEndEncoder(uint8_t level) : level(level) {
+    if (level == 1 || level == 2) {
+        window = std::make_unique_for_overwrite<SearchWindow>();
+    }
+}
+
+uint32_t LzEndEncoder::compressBound() {
+    constexpr uint32_t count = lzend::maxChunkSize;
+    const auto valuesSize = [](uint32_t bits) {
+        return 6 + FSE_compressBound(count) + (bits * count + 7) / 8;
+    };
+    const auto literals_size = 6 + HUF_compressBound(count);
+    const auto lengths_size = valuesSize(std::bit_width(count) - 1);
+    return literals_size + 3 + 2 * lengths_size + valuesSize(lzend::windowLog);
+}
 
 Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out) {
     if (buf.size() > lzend::maxChunkSize) {
@@ -31,10 +45,10 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
         greedyParse(buf);
         break;
     case 1:
-        lazyParse(buf);
+        lazyParse<0>(buf);
         break;
     case 2:
-        optimalParse(buf);
+        lazyParse<2>(buf);
         break;
     default:
         return std::unexpected(std::string{"Invalid compression level"});

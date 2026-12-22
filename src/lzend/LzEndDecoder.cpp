@@ -1,5 +1,6 @@
 #include "LzEndDecoder.h"
 #include "ByteIO.h"
+#include <algorithm>
 #include <cstring>
 #include <expected>
 #include <huf.h>
@@ -54,17 +55,28 @@ Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
     }
     buf = buf.subspan(*size);
 
-    uint32_t position = 0;
-    uint32_t num_phrases = 0;
+    auto& window = history->buffer;
+    auto* const ends = history->phrase_ends;
+    auto& phrase_count = history->phrase_count;
+    if (window.slide()) {
+        const auto count = std::min<uint64_t>(phrase_count, lzend::windowSize);
+        for (uint32_t i = 0; i < count; ++i) {
+            ends[i] = ends[i] > lzend::windowSize ? ends[i] - lzend::windowSize : 0;
+        }
+    }
+
+    const uint32_t start = window.size;
+    const uint32_t limit = start + lzend::maxChunkSize;
+    uint32_t position = start;
+    uint32_t literal = 0;
     for (uint32_t i = 0; i < num_seq; ++i) {
         const uint32_t literal_count = literal_lengths[i];
-        if (literal_count > num_literals - num_phrases ||
-            literal_count > lzend::maxChunkSize - position) {
+        if (literal_count > num_literals - literal || literal_count > limit - position) {
             return std::unexpected(std::string{"Invalid literal run length"});
         }
         for (uint32_t j = 0; j < literal_count; ++j) {
-            out[position++] = literals[num_phrases];
-            phrase_ends[num_phrases++] = position;
+            window.bytes[position++] = literals[literal++];
+            ends[phrase_count++ & lzend::windowMask] = position;
         }
 
         const uint32_t length = match_lengths[i];
@@ -72,18 +84,26 @@ Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
             continue;
         }
         const uint32_t distance = phrase_distances[i];
-        if (distance >= num_phrases) {
+        if (distance >= phrase_count || distance >= lzend::windowSize) {
             return std::unexpected(std::string{"Invalid phrase distance"});
         }
-        const uint32_t source_end = phrase_ends[num_phrases - 1 - distance];
-        if (length > source_end || length > lzend::maxChunkSize - position) {
+        const uint32_t source_end = ends[(phrase_count - 1 - distance) & lzend::windowMask];
+        if (source_end > position || length > source_end || length > limit - position) {
             return std::unexpected(std::string{"Invalid match length"});
         }
-        std::memcpy(out + position, out + (source_end - length), length);
+        const uint32_t source = source_end - length;
+        if (source < lzend::Window::firstSource(position)) {
+            return std::unexpected(std::string{"Match source outside window"});
+        }
+        std::memcpy(window.bytes + position, window.bytes + source, length);
         position += length;
     }
-    if (num_phrases != num_literals) {
+    if (literal != num_literals) {
         return std::unexpected(std::string{"Invalid literal count"});
     }
+    if (position != start) {
+        std::memcpy(out, window.bytes + start, position - start);
+    }
+    window.size = position;
     return {};
 }

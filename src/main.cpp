@@ -5,13 +5,11 @@
 #include "lzend/LzEndEncoder.h"
 
 #include <algorithm>
-#include <bit>
 #include <cstdint>
 #include <filesystem>
-#include <fse.h>
 #include <fstream>
-#include <huf.h>
 #include <iostream>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -84,14 +82,7 @@ Result<void> compressFile(const std::filesystem::path& input_path,
     }
     const uint64_t input_size = input->size();
 
-    const uint64_t count = lzend::maxChunkSize;
-    const uint64_t extra_bits = std::bit_width(count) - 1;
-
-    const uint64_t extra_size = (extra_bits * count + 7) / 8;
-    const uint64_t values_size = 6 + FSE_compressBound(count) + extra_size;
-    const uint64_t literals_size = 6 + HUF_compressBound(count);
-
-    const uint64_t chunk_size = 3 + literals_size + 3 + 3 * values_size;
+    const uint64_t chunk_size = 3 + LzEndEncoder::compressBound();
     const uint64_t num_chunks =
         input_size / lzend::maxChunkSize + (input_size % lzend::maxChunkSize != 0);
 
