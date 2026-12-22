@@ -1,5 +1,6 @@
 #include "MatchFinder.h"
 
+#include <bit>
 #include <cstring>
 
 namespace lzend {
@@ -26,7 +27,14 @@ static uint32_t hash(const uint8_t* data) {
     static_assert(minMatchLength > 0 && minMatchLength <= sizeof(uint64_t));
     constexpr uint64_t multiplier = 0x9E3779B97F4A7C15ULL; // Fibonacci hashing
     uint64_t prefix = 0;
-    std::memcpy(&prefix, data, minMatchLength);
+    if constexpr (minMatchLength == 5 && std::endian::native == std::endian::little) {
+        // Avoid a stack round trip for a five-byte load on GCC.
+        uint32_t low;
+        std::memcpy(&low, data, sizeof(low));
+        prefix = uint64_t{low} | (uint64_t{data[4]} << 32);
+    } else {
+        std::memcpy(&prefix, data, minMatchLength);
+    }
     return static_cast<uint32_t>((prefix * multiplier) >> (64 - hashLog));
 }
 
