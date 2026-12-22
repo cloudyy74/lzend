@@ -5,6 +5,7 @@
 #include "lzend/LzEndEncoder.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -76,6 +77,8 @@ Result<std::vector<uint8_t>> readFile(const std::filesystem::path& path) {
 
 Result<void> compressFile(const std::filesystem::path& input_path,
                           const std::filesystem::path& output_path, int32_t level) {
+    using Clock = std::chrono::steady_clock;
+
     auto input = readFile(input_path);
     if (!input) {
         return std::unexpected{std::string{"Can't read file: "} + input.error()};
@@ -87,7 +90,9 @@ Result<void> compressFile(const std::filesystem::path& input_path,
         input_size / lzend::maxChunkSize + (input_size % lzend::maxChunkSize != 0);
 
     auto compressed = std::make_unique_for_overwrite<uint8_t[]>(num_chunks * chunk_size);
+    const auto compression_start = Clock::now();
     const auto bytes_written = lzCompress(*input, compressed.get(), level);
+    const std::chrono::duration<double> compression_time = Clock::now() - compression_start;
     if (!bytes_written) {
         return std::unexpected(std::string{"Can't compress file: "} + bytes_written.error());
     }
@@ -97,9 +102,12 @@ Result<void> compressFile(const std::filesystem::path& input_path,
     output.close();
 
     std::cout << "Encoded " << input_size << " bytes into " << *bytes_written << std::endl;
+    std::cout << "Compression time: " << std::fixed << compression_time.count() << " s\n";
 
     std::vector<uint8_t> decoded(input_size);
+    const auto decompression_start = Clock::now();
     auto result = lzDecompress(std::span(compressed.get(), *bytes_written), decoded);
+    const std::chrono::duration<double> decompression_time = Clock::now() - decompression_start;
     if (!result) {
         return std::unexpected(result.error());
     }
@@ -108,6 +116,7 @@ Result<void> compressFile(const std::filesystem::path& input_path,
         return std::unexpected(std::string{"Decompression validation failed"});
     }
 
+    std::cout << "Decompression time: " << decompression_time.count() << " s\n";
     std::cout << "Decompression validated!" << std::endl;
     return {};
 }
