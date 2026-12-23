@@ -27,6 +27,7 @@ public:
     struct Match {
         uint32_t length;
         uint32_t distance;
+        uint32_t source;
     };
 
     explicit MatchFinder(const uint8_t* input);
@@ -51,7 +52,7 @@ public:
             const uint32_t length = matchLength(input + p, input + source, limit);
             const auto& end = phrases[(source + length) & windowMask];
             if (length >= needed + end.back) {
-                best = {length - end.back, phrases[p & windowMask].count - end.count};
+                best = {length - end.back, phrases[p & windowMask].count - end.count, source};
             }
         }
         return best;

@@ -20,10 +20,12 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
     const uint32_t size = history.size;
     finder.beginBlock(size, slid);
 
+    uint32_t anchor = p;
     while (p < size) {
         uint32_t best_skip = 0;
         uint32_t best_length = 0;
         uint32_t best_distance = 0;
+        uint32_t best_source = 0;
         uint32_t best_price = lzend::literalPrice(buffer[p]);
         uint32_t skipped_price = 0;
 
@@ -32,10 +34,11 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
             // Each skipped literal would add a phrase boundary.
             phrases[q & lzend::windowMask] = {0, window->phrase_count + num_lit + skip};
 
-            const auto [length, distance] = finder.findMatch(q, phrases);
+            const auto [length, distance, source] = finder.findMatch(q, phrases);
             if constexpr (lookahead == 0) {
                 best_length = length;
                 best_distance = distance;
+                best_source = source;
                 break;
             }
 
@@ -50,6 +53,7 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
                     best_skip = skip;
                     best_length = length;
                     best_distance = distance;
+                    best_source = source;
                     best_price = price;
                 }
             }
@@ -63,6 +67,22 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
             appendPhrase(0, 0, buffer[p++]);
         }
         const uint32_t next = p + best_length + 1;
+        if (best_length != 0) {
+            // Backward extension preserves the LZ-End property.
+            const uint32_t source_end = best_source + best_length;
+            while (p > anchor && p > source_end && best_source > 0 &&
+                   buffer[p - 1] == buffer[best_source - 1]) {
+                --p;
+                --best_source;
+                ++best_length;
+                // Each absorbed literal removes one phrase between source and match.
+                --best_distance;
+                --num_lit;
+                --literal_lengths[num_seq];
+            }
+            anchor = next;
+        }
+
         // Inside the chosen phrase the last legal boundary remains p.
         for (uint32_t i = p + 1; i < next; ++i) {
             phrases[i & lzend::windowMask] = {i - p, window->phrase_count + num_lit};
