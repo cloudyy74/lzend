@@ -22,14 +22,14 @@ private:
     template <uint32_t lookahead>
     void lazyParse(std::span<const uint8_t> block);
 
-    void appendPhrase(uint32_t length, uint32_t phrase_distance, uint8_t literal) {
-        if (length > 0) {
-            phrase_distances[num_seq] = phrase_distance;
-            match_lengths[num_seq] = length;
-            ++num_seq;
-            literal_lengths[num_seq] = 0;
-        }
+    void appendMatch(uint32_t length, uint32_t phrase_distance) {
+        phrase_distances[num_seq] = phrase_distance;
+        match_lengths[num_seq] = length;
+        ++num_seq;
+        literal_lengths[num_seq] = 0;
+    }
 
+    void appendLiteral(uint8_t literal) {
         literals[num_lit++] = literal;
         ++literal_lengths[num_seq];
     }

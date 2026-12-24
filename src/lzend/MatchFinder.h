@@ -44,7 +44,7 @@ public:
             next = p - source < chainSize ? nextSource(source) : invalid;
 
             const uint32_t needed = std::max(best.length + 1, minMatchLength);
-            const uint32_t limit = std::min(p - source, size - p - 1);
+            const uint32_t limit = std::min(p - source, size - p);
             if (limit < needed || !canImprove(p, source, needed)) {
                 continue;
             }

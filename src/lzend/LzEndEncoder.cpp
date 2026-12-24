@@ -55,7 +55,7 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
     }
 
     // The final literal run has no following match.
-    if (num_lit > 0) {
+    if (literal_lengths[num_seq] > 0) {
         phrase_distances[num_seq] = 0;
         match_lengths[num_seq] = 0;
         ++num_seq;

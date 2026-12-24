@@ -45,7 +45,7 @@ void MatchFinder::insert(uint32_t p) {
 }
 
 uint32_t MatchFinder::insertAndFindFirstSource(uint32_t p) {
-    if (p + minMatchLength >= size) {
+    if (p + minMatchLength > size) {
         return invalid;
     }
 

@@ -97,6 +97,7 @@ Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
         }
         std::memcpy(window.bytes + position, window.bytes + source, length);
         position += length;
+        ends[phrase_count++ & lzend::windowMask] = position;
     }
     if (literal != num_literals) {
         return std::unexpected(std::string{"Invalid literal count"});
