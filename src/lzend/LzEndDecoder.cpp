@@ -1,16 +1,74 @@
 #include "LzEndDecoder.h"
 #include "ByteIO.h"
+#include "LiteralContext.h"
+
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <expected>
 #include <huf.h>
 #include <span>
 
+namespace {
+
+struct LiteralGroups {
+    uint8_t map[lzend::numContexts];
+    uint32_t pos[lzend::numContexts];
+    uint32_t end[lzend::numContexts];
+
+    bool read(std::span<const uint8_t> buf, uint8_t* literals, uint32_t total) {
+        if (buf.empty()) {
+            return false;
+        }
+        const uint32_t count = buf[0];
+        if (count < 2 || count > lzend::numContexts) {
+            return false;
+        }
+        const uint32_t bits = std::bit_width(count - 1);
+        const uint32_t header = 1 + lzend::numContexts * bits / 8;
+        if (buf.size() < header + 6 * count) {
+            return false;
+        }
+        BitReader reader(buf.data() + 1, buf.data() + buf.size());
+        for (auto& group : map) {
+            reader.refill();
+            group = reader.readBits(bits);
+            if (group >= count) {
+                return false;
+            }
+        }
+        buf = buf.subspan(header);
+
+        uint32_t offset = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (buf.size() < 6) {
+                return false;
+            }
+            const uint32_t n = readUint<3>(buf.data());
+            const uint32_t size = readUint<3>(buf.data() + 3);
+            buf = buf.subspan(6);
+            if (!n || n > total - offset || !size || size > buf.size() ||
+                HUF_decompress(literals + offset, n, buf.data(), size) != n) {
+                return false;
+            }
+            pos[i] = offset;
+            offset += n;
+            end[i] = offset;
+            buf = buf.subspan(size);
+        }
+        return offset == total && buf.empty();
+    }
+};
+
+} // namespace
+
 Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
     if (buf.size() < 6) {
         return std::unexpected(std::string{"Unexpected end of input"});
     }
-    const uint32_t num_literals = readUint<3>(buf.data());
+    const uint32_t header = readUint<3>(buf.data());
+    const bool grouped = (header & lzend::groupedLiterals) != 0;
+    const uint32_t num_literals = header & ~lzend::groupedLiterals;
     const uint32_t compressed_size = readUint<3>(buf.data() + 3);
     buf = buf.subspan(6);
 
@@ -18,7 +76,12 @@ Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
         (num_literals == 0) != (compressed_size == 0)) {
         return std::unexpected(std::string{"Invalid literal section size"});
     }
-    if (num_literals > 0) {
+    LiteralGroups groups;
+    if (grouped) {
+        if (!groups.read(buf.first(compressed_size), literals, num_literals)) {
+            return std::unexpected(std::string{"Invalid grouped literals"});
+        }
+    } else if (num_literals > 0) {
         const size_t decoded_size =
             HUF_decompress(literals, num_literals, buf.data(), compressed_size);
         if (HUF_isError(decoded_size)) {
@@ -75,7 +138,17 @@ Result<void> LzEndDecoder::decode(std::span<const uint8_t> buf, uint8_t* out) {
             return std::unexpected(std::string{"Invalid literal run length"});
         }
         for (uint32_t j = 0; j < literal_count; ++j) {
-            window.bytes[position++] = literals[literal++];
+            uint32_t index = literal++;
+            if (grouped) {
+                const uint8_t last = position ? window.bytes[position - 1] : 0;
+                const uint8_t second = position >= 2 ? window.bytes[position - 2] : 0;
+                const uint8_t group = groups.map[lzend::literalContext(last, second)];
+                if (groups.pos[group] >= groups.end[group]) {
+                    return std::unexpected(std::string{"Literal group exhausted"});
+                }
+                index = groups.pos[group]++;
+            }
+            window.bytes[position++] = literals[index];
             ends[phrase_count++ & lzend::windowMask] = position;
         }
 

@@ -61,32 +61,10 @@ Result<uint32_t> LzEndEncoder::encode(std::span<const uint8_t> buf, uint8_t* out
         ++num_seq;
     }
 
-    // Write literal section
-    {
-        writeUint<3>(out, num_lit);
-        out += 3;
-
-        uint8_t* marker = out;
-        out += 3;
-
-        size_t bytes_written = 0;
-
-        if (num_lit > 0) {
-            bytes_written = HUF_compress(out, HUF_compressBound(num_lit), literals, num_lit);
-
-            if (HUF_isError(bytes_written)) {
-                return std::unexpected(std::string{"HUF compression failed: "} +
-                                       HUF_getErrorName(bytes_written));
-            }
-
-            if (bytes_written == 0) {
-                memcpy(out, literals, num_lit);
-                bytes_written = num_lit;
-            }
-        }
-
-        writeUint<3>(marker, bytes_written);
-        out += bytes_written;
+    out += writeLiterals(buf, out);
+    if (!buf.empty()) {
+        second_previous = buf.size() > 1 ? buf[buf.size() - 2] : previous;
+        previous = buf.back();
     }
 
     writeUint<3>(out, num_seq);

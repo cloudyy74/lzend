@@ -34,6 +34,8 @@ private:
         ++literal_lengths[num_seq];
     }
 
+    uint32_t writeLiterals(std::span<const uint8_t> block, uint8_t* out);
+
     template <bool is_phrase_distance>
     Result<uint32_t> writeValues(uint8_t* out, std::span<const uint32_t> values);
 
@@ -45,6 +47,8 @@ private:
     };
 
     uint8_t level;
+    uint8_t previous = 0;
+    uint8_t second_previous = 0;
     std::unique_ptr<SearchWindow> window;
     uint32_t num_seq = 0;
     uint32_t num_lit = 0;
