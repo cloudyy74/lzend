@@ -16,7 +16,7 @@ public:
 
     // Consume n bits. Result is bitmap.
     uint32_t readBits(uint32_t n) {
-        int r = bits_ >> (32 - n);
+        uint32_t r = bits_ >> (32 - n);
         bits_ <<= n;
         position_ += n;
         return r;
@@ -25,8 +25,9 @@ public:
     // Fill buffer with up to 32 bits.
     void refill() {
         for (; position_ >= 0; position_ -= 8) {
-            bits_ |= static_cast<uint32_t>(current_ < end_ ? *current_ : 0) << position_;
-            ++current_;
+            if (current_ < end_) {
+                bits_ |= static_cast<uint32_t>(*current_++) << position_;
+            }
         }
     }
 

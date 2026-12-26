@@ -100,18 +100,11 @@ Result<uint32_t> LzEndEncoder::writeValues(uint8_t* out, std::span<const uint32_
         is_phrase_distance ? lzend::phraseDistanceExtraThreshold : lzend::lengthExtraThreshold;
 
     const size_t code_count = values.size();
-    uint32_t extra_bit_count = 0;
 
     for (uint32_t i = 0; i < values.size(); ++i) {
         const uint32_t v = values[i];
         codes[i] = is_phrase_distance ? lzend::phraseDistanceCode(v) : lzend::lengthCode(v);
-
-        if (v >= extra_threshold) {
-            extra_bit_count += std::bit_width(v) - 1;
-        }
     }
-
-    const uint32_t extra_size = (extra_bit_count + 7) / 8;
 
     uint8_t* const out_start = out;
     out += 6;
@@ -133,7 +126,6 @@ Result<uint32_t> LzEndEncoder::writeValues(uint8_t* out, std::span<const uint32_
     }
 
     writeUint<3>(out_start, code_size);
-    writeUint<3>(out_start + 3, extra_size);
     out += code_size;
 
     BitWriter writer(out);
@@ -150,6 +142,8 @@ Result<uint32_t> LzEndEncoder::writeValues(uint8_t* out, std::span<const uint32_
         writer.writeBits(extra, bits);
     }
 
-    out += writer.finish();
+    const uint32_t extra_size = writer.finish();
+    writeUint<3>(out_start + 3, extra_size);
+    out += extra_size;
     return out - out_start;
 }

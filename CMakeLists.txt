@@ -41,6 +41,5 @@ target_link_libraries(lzend PRIVATE fse)
 
 target_include_directories(lzend PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/lz_end"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/bit_utils"
 )

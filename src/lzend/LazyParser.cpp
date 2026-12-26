@@ -25,9 +25,8 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
         uint32_t best_length = 0;
         uint32_t best_distance = 0;
         uint32_t best_source = 0;
-        uint32_t best_price = lzend::literalPrice(buffer[p]);
+        uint32_t best_price = lzend::literalPrice;
         uint32_t best_bytes = 1;
-        uint32_t skipped_price = 0;
 
         for (uint32_t skip = 0; skip <= best_skip + lookahead && p + skip < size; ++skip) {
             const uint32_t q = p + skip;
@@ -43,7 +42,8 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
             }
 
             if (length != 0) {
-                const uint32_t price = skipped_price + lzend::matchPrice(length, distance);
+                const uint32_t price =
+                    skip * lzend::literalPrice + lzend::matchPrice(length, distance);
 
                 // Minimize bits per byte, including skipped literals.
                 const uint32_t bytes = skip + length;
@@ -59,7 +59,6 @@ void LzEndEncoder::lazyParse(std::span<const uint8_t> block) {
             if (best_length == 0) {
                 break;
             }
-            skipped_price += lzend::literalPrice(buffer[q]);
         }
 
         if (best_length == 0) {

@@ -69,7 +69,7 @@ Result<std::vector<uint8_t>> readFile(const std::filesystem::path& path) {
     file.seekg(0);
 
     if (!file.read(reinterpret_cast<char*>(buf.data()), size)) {
-        return std::unexpected{std::string{"Can't get file size"}};
+        return std::unexpected{std::string{"Can't read file"}};
     }
 
     return buf;
@@ -81,7 +81,7 @@ Result<void> compressFile(const std::filesystem::path& input_path,
 
     auto input = readFile(input_path);
     if (!input) {
-        return std::unexpected{std::string{"Can't read file: "} + input.error()};
+        return std::unexpected{input.error()};
     }
     const uint64_t input_size = input->size();
 

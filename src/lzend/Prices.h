@@ -11,7 +11,7 @@ constexpr uint32_t extraBits(uint32_t value, uint32_t threshold) {
     return value >= threshold ? std::bit_width(value) - 1 : 0;
 }
 
-constexpr uint32_t literalPrice([[maybe_unused]] uint8_t c) { return 6; }
+inline constexpr uint32_t literalPrice = 6;
 
 inline uint32_t matchPrice(uint32_t length, uint32_t phrase_distance) {
     const uint32_t length_price = 3 + extraBits(length, lengthExtraThreshold);

@@ -24,7 +24,7 @@ public:
     }
 
     // Flush all bits, and return number of bytes written to buffer.
-    int64_t finish() {
+    uint32_t finish() {
         flush();
         if (position_ > 0) {
             *current_ = (bits_ & ((1 << position_) - 1)) << (8 - position_);
